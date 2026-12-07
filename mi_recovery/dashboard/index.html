@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MI-Recovery — Agent Failure Recovery</title>
+<style>
+  :root{
+    --bg:#0b0d12;--panel:#12151d;--panel2:#181c26;--line:#242a39;
+    --text:#e6e9f2;--muted:#8b93a7;--accent:#fb7185;--accent2:#fbbf24;
+    --ok:#34d399;--warn:#fbbf24;--err:#f87171;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  header{display:flex;gap:14px;align-items:center;padding:14px 24px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(11,13,18,.94);backdrop-filter:blur(8px);z-index:6}
+  .brand{font-weight:700}.brand b{color:var(--accent)}
+  .pill{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:2px 9px;color:var(--muted)}
+  .spacer{flex:1}
+  main{display:grid;grid-template-columns:212px 1fr;min-height:calc(100vh - 55px)}
+  nav{border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:2px}
+  nav button{all:unset;cursor:pointer;padding:8px 12px;border-radius:8px;color:var(--muted);font-size:13px}
+  nav button:hover{background:var(--panel)}
+  nav button.active{background:var(--panel2);color:var(--text);box-shadow:inset 2px 0 0 var(--accent)}
+  section{padding:22px 24px;overflow:auto}
+  h1{font-size:20px;margin:0 0 4px}h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:22px 0 10px}
+  .sub{color:var(--muted);margin:0 0 18px}
+  .grid{display:grid;gap:14px}.kpis{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .kl{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+  .kv{font-size:25px;font-weight:650;margin-top:6px;font-variant-numeric:tabular-nums}
+  .kn{font-size:11px;color:var(--muted);margin-top:2px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:500;padding:8px;border-bottom:1px solid var(--line)}
+  td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:hover td{background:var(--panel2)}
+  .mono{font-family:var(--mono);font-size:12px}.muted{color:var(--muted)}
+  .tag{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--muted)}
+  .sev-critical{color:var(--err);border-color:#5b2b2b}.sev-warning{color:var(--warn);border-color:#5f4a1e}
+  .sev-info{color:var(--muted)}.ok{color:var(--ok)}.err{color:var(--err)}.warn{color:var(--warn)}
+  input,select,textarea{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px 10px;font:inherit;width:100%}
+  input:focus,select:focus,textarea:focus{outline:1px solid var(--accent)}
+  button.btn{background:var(--accent);color:#1b0710;border:0;border-radius:8px;padding:8px 14px;font-weight:650;cursor:pointer}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:0 0 auto}.row .grow{flex:1 1 260px}
+  .empty{padding:22px;border:1px dashed var(--line);border-radius:12px;text-align:center;color:var(--muted)}
+  .timeline{border-left:2px solid var(--line);margin-left:8px;padding-left:18px}
+  .tl{position:relative;padding:9px 0}
+  .tl::before{content:"";position:absolute;left:-25px;top:15px;width:9px;height:9px;border-radius:50%;background:var(--accent)}
+  .tl.ok::before{background:var(--ok)}.tl.err::before{background:var(--err)}
+  label.field{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:4px}
+  .kvrow{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+  dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;width:min(820px,95%);max-height:88vh;overflow:auto}
+  dialog::backdrop{background:rgba(0,0,0,.65)}
+  pre{background:var(--panel2);padding:12px;border-radius:8px;overflow:auto;font-family:var(--mono);font-size:12px;max-height:380px}
+  .det{border:1px solid var(--line);border-left:3px solid var(--err);border-radius:10px;padding:12px;margin-bottom:10px;background:var(--panel)}
+  .det.warning{border-left-color:var(--warn)}.det.info{border-left-color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">MI<b>·</b>Recovery</div>
+  <span class="pill" id="health">connecting…</span>
+  <span class="pill" id="repo-pill">no session</span>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="refresh">Refresh</button>
+</header>
+<main><nav id="nav"></nav><section id="view"></section></main>
+<dialog id="modal"><div id="modal-body"></div></dialog>
+<script>
+const state = { view:"overview", sessionId: null };
+const NAV = [
+  ["overview","Overview"],["sessions","Active Sessions"],["timeline","Execution Timeline"],
+  ["detections","Failure Detection"],["diagnostics","Root Cause Analysis"],
+  ["checkpoints","Recovery Checkpoints"],["patches","Patch Review"],
+  ["verification","Test Verification"],["integrations","Agent Integrations"],["settings","Settings"]
+];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago = iso => { if(!iso) return "—"; const d=(Date.now()-new Date(iso).getTime())/1000;
+  if(isNaN(d)) return iso; if(d<60) return Math.max(0,Math.round(d))+"s ago";
+  if(d<3600) return Math.round(d/60)+"m ago"; if(d<86400) return Math.round(d/3600)+"h ago";
+  return Math.round(d/86400)+"d ago"; };
+
+async function api(path, opts){
+  const token = sessionStorage.getItem("mi-recovery-token") || "";
+  const headers = Object.assign({"Content-Type":"application/json"}, token?{Authorization:"Bearer "+token}:{});
+  const res = await fetch(path, Object.assign({headers}, opts||{}));
+  if(res.status===401){
+    const supplied = prompt("This instance requires an API key (MI_RECOVERY_API_KEY):");
+    if(supplied){ sessionStorage.setItem("mi-recovery-token", supplied); return api(path, opts); }
+    throw new Error("unauthorized");
+  }
+  const body = await res.json().catch(()=>null);
+  if(!res.ok) throw new Error((body && (body.detail?.message || body.detail)) || res.status);
+  return body;
+}
+function renderNav(){
+  document.getElementById("nav").innerHTML = NAV.map(([id,label]) =>
+    `<button data-view="${id}" class="${state.view===id?"active":""}">${label}</button>`).join("");
+  document.querySelectorAll("nav button").forEach(b => b.onclick = ()=>{ state.view=b.dataset.view; render(); });
+}
+const kpi = (label,value,note)=>`<div class="card"><div class="kl">${esc(label)}</div>
+  <div class="kv">${esc(value)}</div><div class="kn">${esc(note||"")}</div></div>`;
+
+async function ensureSession(){
+  if(state.sessionId) return state.sessionId;
+  const sessions = await api("/api/sessions");
+  if(sessions.length){ state.sessionId = sessions[0].id; return state.sessionId; }
+  return null;
+}
+
+async function render(){
+  renderNav();
+  const view = document.getElementById("view");
+  view.innerHTML = `<div class="muted">loading…</div>`;
+  try{
+    const sid = await ensureSession();
+    const session = sid ? await api(`/api/sessions/${sid}`) : null;
+    document.getElementById("repo-pill").textContent = session ? session.repo_path.split(/[\\/]/).pop() : "no session";
+    document.getElementById("repo-pill").title = session ? session.repo_path : "";
+    const fn = {overview:renderOverview, sessions:renderSessions, timeline:renderTimeline,
+      detections:renderDetections, diagnostics:renderDiagnostics, checkpoints:renderCheckpoints,
+      patches:renderPatches, verification:renderVerification, integrations:renderIntegrations,
+      settings:renderSettings}[state.view];
+    await fn(view, sid, session);
+  }catch(err){
+    view.innerHTML = `<h1>Unavailable</h1><p class="err mono">${esc(err.message)}</p>`;
+  }
+}
+
+async function renderOverview(view, sid){
+  const data = await api("/api/overview");
+  const s = data.stats;
+  view.innerHTML = `
+    <h1>Overview</h1><p class="sub">Detection and recovery state from real monitored sessions.</p>
+    <div class="grid kpis">
+      ${kpi("Monitored sessions", s.sessions, `${s.active_sessions} active`)}
+      ${kpi("Recorded events", s.events, "commands, edits, tests")}
+      ${kpi("Open detections", s.detections_open, `${s.detections} total`)}
+      ${kpi("Checkpoints", s.checkpoints, "byte-preserving snapshots")}
+      ${kpi("Verifications", s.verifications, `${s.verifications_improved} improved, ${s.verifications_regressed} regressed`)}
+      ${kpi("Recovery actions", s.recoveries, "all logged")}
+    </div>
+    <h2>Detection breakdown</h2>
+    <div class="card">${Object.keys(s.detections_by_kind||{}).length?`<table><thead><tr><th>Kind</th><th>Count</th></tr></thead><tbody>
+      ${Object.entries(s.detections_by_kind).map(([k,v])=>`<tr><td>${esc(k.replace(/_/g," "))}</td><td class="mono">${v}</td></tr>`).join("")}
+      </tbody></table>`:`<div class="empty">No detections recorded. Connect an agent and record events.</div>`}</div>
+    <h2>Open detections</h2>
+    ${(data.detections||[]).length? data.detections.slice(0,6).map(detCard).join("")
+      : `<div class="empty">No unresolved detections.</div>`}
+    <h2>Recent recovery actions</h2>
+    <div class="card">${(data.recoveries||[]).length?`<table><thead><tr><th>When</th><th>Action</th><th>Detail</th><th>Approved</th></tr></thead><tbody>
+      ${data.recoveries.map(r=>`<tr><td class="muted mono">${ago(r.created_at)}</td><td class="mono">${esc(r.action)}</td>
+      <td class="muted">${esc(r.detail)}</td><td>${r.approved?"yes":"no"}</td></tr>`).join("")}
+      </tbody></table>`:`<div class="empty">No recovery actions yet.</div>`}</div>`;
+}
+
+function detCard(d){
+  return `<div class="det ${esc(d.severity)}">
+    <div class="row" style="justify-content:space-between">
+      <strong>${esc(d.kind.replace(/_/g," "))}</strong>
+      <span><span class="tag sev-${esc(d.severity)}">${esc(d.severity)}</span>
+      <span class="mono muted">confidence ${(d.confidence*100).toFixed(0)}%</span></span></div>
+    <p style="margin:8px 0">${esc(d.message)}</p>
+    <div class="muted mono" style="font-size:11px">event ids: ${(d.evidence||[]).flatMap(e=>e.event_ids).join(", ")||"—"} · ${ago(d.created_at)}</div>
+    <div class="muted" style="margin-top:6px;font-size:12px">→ ${esc(d.recommendation)}</div>
+  </div>`;
+}
+
+async function renderSessions(view){
+  const [sessions, sessions2] = await Promise.all([api("/api/sessions"), api("/api/sessions?active_only=true")]);
+  view.innerHTML = `<h1>Active Sessions</h1><p class="sub">Each session binds a task to a real git repository.</p>
+    <div class="grid kpis">${kpi("All sessions", sessions.length, "")}${kpi("Active", sessions2.length, "not completed")}</div>
+    <h2>Sessions</h2>
+    <div class="card">${sessions.length?`<table><thead><tr><th>Task</th><th>Repository</th><th>Agent</th><th>Status</th><th>Events</th><th>Started</th><th></th></tr></thead><tbody>
+      ${sessions.map(s=>`<tr><td>${esc(s.task||"—")}</td><td class="mono muted">${esc(s.repo_path)}</td>
+      <td>${esc(s.agent||"—")}</td><td class="${s.status==="active"?"ok":"muted"}">${esc(s.status)}</td>
+      <td class="mono">${s.event_count}</td><td class="muted mono">${ago(s.created_at)}</td>
+      <td><button class="btn ghost" data-open="${esc(s.id)}">open</button></td></tr>`).join("")}
+      </tbody></table>`:`<div class="empty">No sessions. Create one: <span class="mono">POST /api/sessions {"repo_path": "..."}</span></div>`}</div>
+    <h2>Record an event</h2>
+    <div class="card"><div class="row">
+      <div class="grow"><label class="field">Command</label><input id="ev-command" placeholder="pytest -q" /></div>
+      <div><label class="field">Exit code</label><input id="ev-exit" type="number" value="1" /></div>
+      <div class="grow"><label class="field">Output (last lines)</label><input id="ev-output" placeholder="AssertionError: ..." /></div>
+      <div style="align-self:end"><button class="btn" id="ev-add">Add event</button></div>
+    </div><p class="muted" style="margin-top:8px">Use the REST API or SDK for file modifications, test results and agent responses.</p></div>`;
+  document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{ state.sessionId=b.dataset.open; state.view="timeline"; render(); });
+  document.getElementById("ev-add").onclick = async ()=>{
+    const sid = state.sessionId;
+    if(!sid) return alert("Create a session first.");
+    await api(`/api/sessions/${sid}/events`, {method:"POST", body:JSON.stringify({
+      kind:"command_executed", source:"dashboard",
+      payload:{command:document.getElementById("ev-command").value,
+               exit_code:parseInt(document.getElementById("ev-exit").value||"0",10),
+               output:document.getElementById("ev-output").value}})});
+    render();
+  };
+}
+
+async function renderTimeline(view, sid){
+  if(!sid){ view.innerHTML = `<h1>Execution Timeline</h1><div class="empty">No session yet.</div>`; return; }
+  const data = await api(`/api/sessions/${sid}/timeline`);
+  view.innerHTML = `<h1>Execution Timeline</h1><p class="sub">Exactly what was recorded, in order, with its source.</p>
+    <div class="card"><div class="row" style="justify-content:space-between">
+      <span class="mono muted">${esc(data.session.repo_path)}</span>
+      <span class="mono">HEAD ${esc((data.session.head_commit||"").slice(0,8))}</span></div>
+      <p class="muted" style="margin:8px 0 0">${esc(data.session.task||"no task description")}</p></div>
+    <h2>${data.events.length} events</h2>
+    <div class="timeline">${data.events.length? data.events.map(e=>{
+      const p = e.payload||{};
+      const failed = e.kind==="test_failed" || e.kind==="error" || (p.exit_code!==undefined && p.exit_code!==0);
+      const summary = p.command ? `${p.command} ${p.exit_code!==undefined?"→ exit "+p.exit_code:""}`
+        : p.path ? p.path : p.test ? p.test : p.summary || p.message || "";
+      return `<div class="tl ${failed?"err":e.kind==="test_passed"||e.kind==="task_completed"?"ok":""}">
+        <div class="row" style="justify-content:space-between">
+          <span><span class="tag">${esc(e.kind)}</span> <span class="mono">${esc(summary).slice(0,160)}</span></span>
+          <span class="muted mono">#${e.seq} · ${esc(e.source)} · ${ago(e.at)}</span></div>
+        ${p.output?`<div class="muted mono" style="margin-top:6px;white-space:pre-wrap">${esc(String(p.output).slice(-400))}</div>`:""}
+      </div>`;}).join("") : `<div class="empty">No events recorded for this session.</div>`}</div>`;
+}
+
+async function renderDetections(view, sid){
+  if(!sid){ view.innerHTML = `<h1>Failure Detection</h1><div class="empty">No session yet.</div>`; return; }
+  const findings = await api(`/api/detections?session_id=${sid}`);
+  const open = findings.filter(d=>!d.resolved);
+  view.innerHTML = `<h1>Failure Detection</h1>
+    <p class="sub">Deterministic detectors over recorded events. Every finding cites its evidence.</p>
+    <div class="grid kpis">${kpi("Open findings", open.length, "unresolved")}
+    ${kpi("Critical", open.filter(d=>d.severity==="critical").length, "repeated failure, regression, no progress")}
+    ${kpi("Warnings", open.filter(d=>d.severity==="warning").length, "conflicts, footprint, recurrence")}</div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn" id="run-detect">Run detection</button>
+      <span class="muted">Detection also runs automatically as events arrive.</span></div>
+    <h2>Findings</h2>
+    ${findings.length? findings.map(d=>`<div class="det ${esc(d.severity)}">
+      <div class="row" style="justify-content:space-between"><strong>${esc(d.kind.replace(/_/g," "))}</strong>
+      <span><span class="tag sev-${esc(d.severity)}">${esc(d.severity)}</span>
+      <span class="mono muted">confidence ${(d.confidence*100).toFixed(0)}%</span>
+      ${d.resolved?"":`<button class="btn ghost" data-resolve="${esc(d.id)}" style="padding:1px 8px;font-size:11px">resolve</button>`}</span></div>
+      <p style="margin:8px 0">${esc(d.message)}</p>
+      <div class="muted mono" style="font-size:11px">events: ${(d.evidence||[]).flatMap(e=>e.event_ids).join(", ")||"—"}
+        ${(d.evidence||[]).flatMap(e=>e.files).length?"· files: "+esc((d.evidence||[]).flatMap(e=>e.files).join(", ")):""}</div>
+      <div class="muted" style="margin-top:6px;font-size:12px">→ ${esc(d.recommendation)}</div>
+      ${(d.evidence||[]).some(e=>e.snippet)?`<pre style="margin-top:8px">${esc((d.evidence||[]).map(e=>e.snippet).join("\n---\n").slice(0,1600))}</pre>`:""}
+    </div>`).join("") : `<div class="empty">No detections. Record failing commands or tests first.</div>`}`;
+  document.getElementById("run-detect").onclick = async ()=>{
+    await api(`/api/sessions/${sid}/detect`, {method:"POST"}); render();
+  };
+  document.querySelectorAll("[data-resolve]").forEach(b=>b.onclick=async ()=>{
+    await api(`/api/detections/${b.dataset.resolve}/resolve`, {method:"POST"}); render();
+  });
+}
+
+async function renderDiagnostics(view, sid){
+  if(!sid){ view.innerHTML = `<h1>Root Cause Analysis</h1><div class="empty">No session yet.</div>`; return; }
+  const report = await api(`/api/sessions/${sid}/diagnostics`);
+  view.innerHTML = `<h1>Root Cause Analysis</h1>
+    <p class="sub">Verified findings come from recorded evidence. Hypotheses are labelled and never presented as facts.</p>
+    <div class="grid kpis">
+      ${kpi("Verified findings", report.verified_findings.length, "from real output")}
+      ${kpi("Hypotheses", report.hypotheses.length, "require confirmation")}
+      ${kpi("Error signatures", report.error_signatures.length, "distinct")}
+      ${kpi("Commands run", report.diff_summary.commands_run, `${report.diff_summary.failing_commands} failing`)}
+    </div>
+    <h2>Verified findings</h2>
+    <div class="card">${report.verified_findings.length? report.verified_findings.map(f=>`
+      <div class="kvrow"><div><strong>${esc(f.description)}</strong>
+      <div class="muted mono" style="font-size:11px">event ${f.event_ids.join(", ")} ${f.files.length?"· "+esc(f.files.join(", ")):""}</div>
+      ${f.snippet?`<pre style="margin-top:6px">${esc(f.snippet)}</pre>`:""}</div>
+      <span class="tag ok">verified</span></div>`).join("")
+      : `<div class="empty">No verified failure evidence recorded.</div>`}</div>
+    <h2>Hypotheses (not confirmed)</h2>
+    <div class="card">${report.hypotheses.length? report.hypotheses.map(h=>`
+      <div class="kvrow"><div>${esc(h.description)}${h.snippet?`<div class="muted mono" style="font-size:11px">${esc(h.snippet)}</div>`:""}</div>
+      <span class="tag warn">hypothesis</span></div>`).join("")
+      : `<div class="empty">No hypotheses generated.</div>`}</div>
+    <h2>Related files</h2>
+    <div class="card mono muted">${report.related_files.length? report.related_files.map(esc).join("<br>"):"—"}</div>
+    <h2>Suggested next steps</h2>
+    <div class="card">${report.suggested_next_steps.map((s,i)=>`<div class="kvrow"><span>${i+1}. ${esc(s)}</span></div>`).join("")}</div>`;
+}
+
+async function renderCheckpoints(view, sid){
+  if(!sid){ view.innerHTML = `<h1>Recovery Checkpoints</h1><div class="empty">No session yet.</div>`; return; }
+  const [checkpoints, recoveries] = await Promise.all([
+    api(`/api/sessions/${sid}/checkpoints`), api(`/api/sessions/${sid}/recoveries`)]);
+  view.innerHTML = `<h1>Recovery Checkpoints</h1>
+    <p class="sub">A checkpoint copies modified and untracked files and records the commit plus a stash object. Creating one never alters your work.</p>
+    <div class="row"><button class="btn" id="cp-create">Create checkpoint</button>
+      <input id="cp-label" placeholder="label (optional)" style="max-width:260px" /></div>
+    <h2>${checkpoints.length} checkpoints</h2>
+    <div class="card">${checkpoints.length?`<table><thead><tr><th>Label</th><th>Commit</th><th>Files</th><th>Created</th><th>Actions</th></tr></thead><tbody>
+      ${checkpoints.map(c=>`<tr><td>${esc(c.label||"(unlabelled)")}<div class="muted mono" style="font-size:11px">${esc(c.id)}</div></td>
+      <td class="mono">${esc(c.commit_sha.slice(0,8))}</td>
+      <td class="mono">${c.files.length}</td><td class="muted mono">${ago(c.created_at)}</td>
+      <td><button class="btn ghost" data-patch="${esc(c.id)}">patch</button>
+      <button class="btn ghost" data-restore="${esc(c.id)}">restore</button></td></tr>`).join("")}
+      </tbody></table>`:`<div class="empty">No checkpoints yet.</div>`}</div>
+    <h2>Recovery log</h2>
+    <div class="card">${recoveries.length? recoveries.map(r=>`<div class="kvrow">
+      <span><span class="mono">${esc(r.action)}</span> <span class="muted">${esc(r.detail)}</span></span>
+      <span class="muted mono">${ago(r.created_at)}</span></div>`).join("")
+      :`<div class="empty">No recovery actions logged.</div>`}</div>`;
+  document.getElementById("cp-create").onclick = async ()=>{
+    await api(`/api/sessions/${sid}/checkpoints`, {method:"POST",
+      body:JSON.stringify({label:document.getElementById("cp-label").value, note:""})});
+    render();
+  };
+  document.querySelectorAll("[data-patch]").forEach(b=>b.onclick=async ()=>{
+    const data = await api(`/api/checkpoints/${b.dataset.patch}/patch`);
+    showModal(`<h2 style="margin-top:0">Checkpoint patch</h2><pre>${esc(data.patch||"(empty working tree)")}</pre>`);
+  });
+  document.querySelectorAll("[data-restore]").forEach(b=>b.onclick=async ()=>{
+    if(!confirm("Restore this checkpoint's files over the current working tree?\nOnly files present in the checkpoint are overwritten; nothing is deleted.")) return;
+    try{
+      const res = await api(`/api/sessions/${sid}/restore`, {method:"POST",
+        body:JSON.stringify({checkpoint_id:b.dataset.restore, files:[], confirm:true})});
+      alert("Restored: " + (res.restored||[]).join(", "));
+      render();
+    }catch(err){ alert("Refused: " + err.message); }
+  });
+}
+
+async function renderPatches(view, sid){
+  if(!sid){ view.innerHTML = `<h1>Patch Review</h1><div class="empty">No session yet.</div>`; return; }
+  view.innerHTML = `<h1>Patch Review</h1>
+    <p class="sub">Preview a patch against the real repository before applying anything. Applying requires explicit confirmation.</p>
+    <div class="card"><label class="field">Unified diff</label>
+      <textarea id="patch-text" rows="9" placeholder="--- a/file.py&#10;+++ b/file.py&#10;@@ -1,2 +1,2 @@"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn ghost" id="patch-preview">Check applicability</button>
+        <button class="btn" id="patch-apply">Apply (confirmed)</button>
+        <span class="muted" id="patch-status"></span>
+      </div></div>
+    <div id="patch-out" style="margin-top:14px"></div>`;
+  const patch = ()=>document.getElementById("patch-text").value;
+  document.getElementById("patch-preview").onclick = async ()=>{
+    const res = await api(`/api/sessions/${sid}/patches/preview`, {method:"POST", body:JSON.stringify({patch:patch()})});
+    document.getElementById("patch-out").innerHTML = `<div class="card">
+      <span class="${res.applies?"ok":"err"}">${res.applies?"patch applies cleanly":"patch does not apply"}</span>
+      ${res.error?`<pre style="margin-top:8px">${esc(res.error)}</pre>`:""}
+      <div class="muted mono" style="margin-top:6px">sha256:${esc(res.sha256)}</div></div>`;
+  };
+  document.getElementById("patch-apply").onclick = async ()=>{
+    if(!confirm("Apply this patch to the working tree? This modifies files.")) return;
+    try{
+      const res = await api(`/api/sessions/${sid}/patches/apply`, {method:"POST",
+        body:JSON.stringify({patch:patch(), confirm:true})});
+      document.getElementById("patch-status").textContent = "applied " + res.sha256;
+      render();
+    }catch(err){ document.getElementById("patch-status").textContent = "refused: " + err.message; }
+  };
+}
+
+async function renderVerification(view, sid){
+  if(!sid){ view.innerHTML = `<h1>Test Verification</h1><div class="empty">No session yet.</div>`; return; }
+  const results = await api(`/api/sessions/${sid}/verifications`);
+  view.innerHTML = `<h1>Test Verification</h1>
+    <p class="sub">Repairs are tested in a throwaway git worktree. Your working tree is never used as the test bed.</p>
+    <div class="card"><div class="row">
+      <div class="grow"><label class="field">Patch (optional)</label><input id="v-patch" placeholder="paste diff, or leave empty to verify current HEAD" /></div>
+      <div class="grow"><label class="field">Command</label><input id="v-command" placeholder="python -m pytest -q" /></div>
+      <div style="align-self:end"><button class="btn" id="v-run">Verify in worktree</button></div>
+    </div><p class="muted" style="margin-top:8px">Commands are operator-supplied and run without a shell; shell metacharacters are refused.</p></div>
+    <h2>Verification history</h2>
+    <div class="card">${results.length? results.map(v=>`<div class="kvrow">
+      <div><strong class="${v.status==="improved"?"ok":v.status==="regressed"?"err":""}">${esc(v.status)}</strong>
+      <span class="mono muted">${esc(v.command)}</span>
+      <div class="muted mono" style="font-size:11px">baseline ${esc(v.baseline.status||"?")} → result ${esc(v.result.status||"?")} · ${v.duration_ms} ms · ${ago(v.created_at)}</div>
+      ${v.output?`<pre style="margin-top:6px">${esc(v.output.slice(-800))}</pre>`:""}</div>
+      <span class="tag">${v.exit_code==null?"—":"exit "+v.exit_code}</span></div>`).join("")
+      :`<div class="empty">No verifications recorded.</div>`}</div>`;
+  document.getElementById("v-run").onclick = async ()=>{
+    try{
+      const res = await api(`/api/sessions/${sid}/verify`, {method:"POST", body:JSON.stringify({
+        patch: document.getElementById("v-patch").value,
+        command: document.getElementById("v-command").value || null})});
+      alert(`Verification: ${res.status}\nbaseline ${res.baseline.status} → result ${res.result.status}`);
+      render();
+    }catch(err){ alert("Refused: " + err.message); }
+  };
+}
+
+async function renderIntegrations(view){
+  view.innerHTML = `<h1>Agent Integrations</h1>
+    <p class="sub">Nothing is reported as connected unless events are actually arriving.</p>
+    <div class="card stack">
+      <div><strong>Python SDK</strong><pre>from mi_recovery.sdk import RecoveryClient
+
+with RecoveryClient("http://127.0.0.1:8789") as client:
+    s = client.start_session("/path/to/repo", task="fix the bug", agent="my-agent")
+    client.event(s["id"], "file_modified", {"path": "app.py", "patch": diff})
+    client.command(s["id"], "pytest -q", 1, output)
+    client.detect(s["id"])</pre></div>
+      <div><strong>REST API</strong><div class="muted mono">POST /api/sessions · POST /api/sessions/{id}/events · GET /api/sessions/{id}/loop-status</div></div>
+      <div><strong>CLI</strong><div class="muted mono">mi-recovery session create --repo . · mi-recovery event &lt;id&gt; command_executed --command "pytest" --exit-code 1</div></div>
+      <div><strong>Loop notification (agent pull)</strong>
+        <div class="muted">GET <span class="mono">/api/sessions/{id}/loop-status</span> returns detections, failed attempts and recommendations.
+        Agents that cannot be interrupted simply poll this endpoint between steps; no capability is assumed.</div></div>
+    </div>`;
+}
+
+async function renderSettings(view){
+  const s = await api("/api/settings");
+  view.innerHTML = `<h1>Settings</h1><p class="sub">Detection thresholds are deterministic and configured by the operator.</p>
+    <div class="card"><table><tbody>
+      ${[["Version",s.version],["Database",s.database],["Test command",s.test_command],
+         ["Repeat threshold",s.repeat_threshold+" identical failures"],
+         ["No-progress window",s.no_progress_window+" events"],
+         ["Excessive footprint",`${s.excessive_files} files / ${s.excessive_lines} lines`],
+         ["Command timeout",s.command_timeout+" s"],
+         ["Allowed repo roots",s.allowed_repo_roots.length?s.allowed_repo_roots.join(", "):"not restricted"],
+         ["API auth",s.auth_required?"bearer token required":"open on loopback"]]
+        .map(([k,v])=>`<tr><td class="muted" style="width:220px">${esc(k)}</td><td class="mono">${esc(v)}</td></tr>`).join("")}
+    </tbody></table></div>
+    <h2>Environment</h2>
+    <div class="card mono muted" style="line-height:2">
+      MI_RECOVERY_HOME · MI_RECOVERY_DB · MI_RECOVERY_HOST · MI_RECOVERY_PORT<br>
+      MI_RECOVERY_API_KEY · MI_RECOVERY_TEST_COMMAND · MI_RECOVERY_ALLOWED_ROOTS<br>
+      MI_RECOVERY_REPEAT_THRESHOLD · MI_RECOVERY_NO_PROGRESS_WINDOW<br>
+      MI_RECOVERY_EXCESSIVE_FILES · MI_RECOVERY_EXCESSIVE_LINES
+    </div>
+    <h2>Safety model</h2>
+    <div class="card">File modifications, restores and patch application require an explicit
+    <span class="mono">confirm=true</span>. Verification runs in a temporary worktree with commands supplied by the
+    operator, never by the monitored agent. Destructive git operations (reset, clean, bare checkout) are refused.</div>`;
+}
+
+function showModal(html){
+  document.getElementById("modal-body").innerHTML = html;
+  document.getElementById("modal").showModal();
+}
+
+document.getElementById("refresh").onclick = ()=>render();
+(async function boot(){
+  try{
+    const health = await api("/api/health");
+    document.getElementById("health").textContent = `v${health.version} · ${health.status}`;
+  }catch(err){ document.getElementById("health").textContent = "api unreachable"; }
+  render();
+})();
+</script>
+</body>
+</html>
